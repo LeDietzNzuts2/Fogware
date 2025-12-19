@@ -14,7 +14,7 @@ local Config = {
         Name = true,
         Health = true,        -- Text Health (Clean)
         Distance = true,
-        Skeleton = false,     -- Disabled for FPS
+        Skeleton = false,     -- Now Fully Implemented
         Tracers = false,
         TextSize = 13
     },
@@ -251,13 +251,22 @@ local function UpdateESP()
     for _, Player in pairs(Services.Players:GetPlayers()) do
         if Player ~= LocalPlayer then
             if not Cache.ESP[Player] then
-                Cache.ESP[Player] = {
+                -- Initializing ESP Objects including Skeleton
+                local Objects = {
                     Box = NewDrawing("Square", {Thickness = 1, ZIndex = 2}),
                     Fill = NewDrawing("Square", {Filled = true, Transparency = 0.5, ZIndex = 1}),
                     Name = NewDrawing("Text", {Center = true, Outline = true, Font = 2, Size = Config.Visuals.TextSize, ZIndex = 3}),
                     Stats = NewDrawing("Text", {Center = false, Outline = true, Font = 2, Size = Config.Visuals.TextSize - 2, ZIndex = 3}),
-                    Tracer = NewDrawing("Line", {Thickness = 1, ZIndex = 1})
+                    Tracer = NewDrawing("Line", {Thickness = 1, ZIndex = 1}),
+                    Skeleton = {} -- Skeleton storage
                 }
+                
+                -- Create 15 lines for max skeleton coverage
+                for i = 1, 15 do
+                    table.insert(Objects.Skeleton, NewDrawing("Line", {Thickness = 1.5, ZIndex = 1, Visible = false}))
+                end
+                
+                Cache.ESP[Player] = Objects
             end
 
             local D = Cache.ESP[Player]
@@ -265,15 +274,27 @@ local function UpdateESP()
             
             -- Checks
             local Valid = (Char and Char:FindFirstChild("HumanoidRootPart") and Char:FindFirstChild("Humanoid") and Char.Humanoid.Health > 0)
-            if not Config.Visuals.Box or not Valid then -- Master check using Box as master for now
-                for _, v in pairs(D) do v.Visible = false end
+            if not Valid then
+                for _, v in pairs(D) do 
+                    if typeof(v) == "table" then
+                         for _, l in pairs(v) do l.Visible = false end
+                    else
+                        v.Visible = false 
+                    end
+                end
                 continue
             end
 
             -- Team Check
             local IsAlly = (Player.Team ~= nil and Player.Team == LocalPlayer.Team)
             if Config.Settings.TeamCheck and IsAlly and not Config.Settings.ShowAllies then
-                for _, v in pairs(D) do v.Visible = false end
+                for _, v in pairs(D) do 
+                     if typeof(v) == "table" then
+                         for _, l in pairs(v) do l.Visible = false end
+                    else
+                        v.Visible = false 
+                    end
+                end
                 continue
             end
 
@@ -338,11 +359,74 @@ local function UpdateESP()
                     D.Tracer.Color = Color
                 else D.Tracer.Visible = false end
 
+                -- Skeleton Logic (Added)
+                if Config.Visuals.Skeleton then
+                    -- R15 / R6 Joint Mappings
+                    local Connections = {}
+                    
+                    if Char:FindFirstChild("UpperTorso") then -- R15
+                        Connections = {
+                            {"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"}, {"LowerTorso", "LeftUpperLeg"},
+                            {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"}, {"LowerTorso", "RightUpperLeg"},
+                            {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"}, {"UpperTorso", "LeftUpperArm"},
+                            {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"}, {"UpperTorso", "RightUpperArm"},
+                            {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"}
+                        }
+                    elseif Char:FindFirstChild("Torso") then -- R6
+                        Connections = {
+                            {"Head", "Torso"}, {"Torso", "Left Leg"}, {"Torso", "Right Leg"},
+                            {"Torso", "Left Arm"}, {"Torso", "Right Arm"}
+                        }
+                    end
+
+                    for i, line in pairs(D.Skeleton) do
+                        local connection = Connections[i]
+                        if connection then
+                            local PartA = Char:FindFirstChild(connection[1])
+                            local PartB = Char:FindFirstChild(connection[2])
+                            
+                            if PartA and PartB then
+                                local VecA, OnScreenA = Camera:WorldToViewportPoint(PartA.Position)
+                                local VecB, OnScreenB = Camera:WorldToViewportPoint(PartB.Position)
+                                
+                                if OnScreenA and OnScreenB then
+                                    line.Visible = true
+                                    line.From = Vector2.new(VecA.X, VecA.Y)
+                                    line.To = Vector2.new(VecB.X, VecB.Y)
+                                    line.Color = Color
+                                else
+                                    line.Visible = false
+                                end
+                            else
+                                line.Visible = false
+                            end
+                        else
+                            line.Visible = false
+                        end
+                    end
+                else
+                    for _, line in pairs(D.Skeleton) do line.Visible = false end
+                end
+
             else
-                for _, v in pairs(D) do v.Visible = false end
+                for _, v in pairs(D) do 
+                    if typeof(v) == "table" then
+                        for _, l in pairs(v) do l.Visible = false end
+                    else
+                        v.Visible = false
+                    end
+                end
             end
         else
-            if Cache.ESP[Player] then for _, v in pairs(Cache.ESP[Player]) do v.Visible = false end end
+            if Cache.ESP[Player] then 
+                for _, v in pairs(Cache.ESP[Player]) do 
+                    if typeof(v) == "table" then
+                        for _, l in pairs(v) do l.Visible = false end
+                    else
+                        v.Visible = false
+                    end
+                end 
+            end
         end
     end
 end
@@ -356,6 +440,7 @@ UI:Toggle(Tab1, "Show Box", Config.Visuals, "Box")
 UI:Toggle(Tab1, "Ghost Fill", Config.Visuals, "BoxFill")
 UI:Toggle(Tab1, "Show Names", Config.Visuals, "Name")
 UI:Toggle(Tab1, "Show Info", Config.Visuals, "Health")
+UI:Toggle(Tab1, "Skeleton", Config.Visuals, "Skeleton") -- Added Missing Toggle
 UI:Toggle(Tab1, "Tracers", Config.Visuals, "Tracers")
 
 UI:Toggle(Tab2, "Team Check", Config.Settings, "TeamCheck")
@@ -371,7 +456,14 @@ end)
 
 Services.Players.PlayerRemoving:Connect(function(P)
     if Cache.ESP[P] then
-        for _, v in pairs(Cache.ESP[P]) do v:Remove() end
+        -- Cleanup drawing objects
+        for _, v in pairs(Cache.ESP[P]) do
+            if typeof(v) == "table" then
+                for _, l in pairs(v) do l:Remove() end
+            else
+                v:Remove()
+            end
+        end
         Cache.ESP[P] = nil
     end
 end)
